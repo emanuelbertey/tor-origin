@@ -1782,19 +1782,35 @@ test_config_find_my_address(void *arg)
   CLEANUP_FOUND_ADDRESS;
 
   /*
-   * Case 15: Address is a local address (internal) but we unset
-   * PublishServerDescriptor_ so we are allowed to hold it.
+   * Case 15: Address is a local address (internal), but:
+   *    1. We unset PublishServerDescriptor_.
+   *    2. We set AssumeReachable.
    */
   options->PublishServerDescriptor_ = NO_DIRINFO;
-  if (p->family == AF_INET) {
-    options->AssumeReachable = 1;
-  }
+  options->AssumeReachable = 1;
   config_line_append(&options->Address, "Address", p->internal_ip);
 
   tor_addr_parse(&test_addr, p->internal_ip);
   retval = find_my_address(options, p->family, LOG_NOTICE, &resolved_addr,
                            &method_used, &hostname_out);
   VALIDATE_FOUND_ADDRESS(true, RESOLVED_ADDR_CONFIGURED, NULL);
+  CLEANUP_FOUND_ADDRESS;
+
+  /*
+   * Case 16:
+   *    1. Address is a local address (internal).
+   *    1. We unset PublishServerDescriptor_.
+   *    2. AssumeReachable is NOT set.
+   * Expected to fail.
+   */
+  options->PublishServerDescriptor_ = NO_DIRINFO;
+  options->AssumeReachable = 0;
+  config_line_append(&options->Address, "Address", p->internal_ip);
+
+  tor_addr_parse(&test_addr, p->internal_ip);
+  retval = find_my_address(options, p->family, LOG_NOTICE, &resolved_addr,
+                           &method_used, &hostname_out);
+  VALIDATE_FOUND_ADDRESS(false, RESOLVED_ADDR_NONE, NULL);
   CLEANUP_FOUND_ADDRESS;
 
   UNMOCK(get_interface_address6);

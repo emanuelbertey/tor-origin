@@ -321,7 +321,46 @@ test_find_addr_to_publish(void *arg)
   resolved_addr_get_last(AF_INET6, &cache_addr);
   tt_assert(tor_addr_eq(&ipv6_addr, &cache_addr));
 
-  /* Setup ORPort config. */
+  /* 1. No ORPort configured. */
+  ret = relay_find_addr_to_publish(options, AF_INET,
+                                   RELAY_FIND_ADDR_CACHE_ONLY |
+                                   RELAY_FIND_ADDR_OR_OPTIONAL, &cache_addr);
+  tt_assert(ret);
+  tt_assert(tor_addr_eq(&ipv4_addr, &cache_addr));
+
+  ret = relay_find_addr_to_publish(options, AF_INET6,
+                                   RELAY_FIND_ADDR_CACHE_ONLY |
+                                   RELAY_FIND_ADDR_OR_OPTIONAL, &cache_addr);
+  tt_assert(ret);
+  tt_assert(tor_addr_eq(&ipv6_addr, &cache_addr));
+
+  ret = relay_find_addr_to_publish(options, AF_INET,
+                                   RELAY_FIND_ADDR_CACHE_ONLY, &cache_addr);
+  tt_assert(!ret);
+
+  ret = relay_find_addr_to_publish(options, AF_INET6,
+                                   RELAY_FIND_ADDR_CACHE_ONLY, &cache_addr);
+  tt_assert(!ret);
+
+  /* 2. Only an IPv4Only ORPort configured. */
+  {
+    int n, w, r;
+    char *msg = NULL;
+    config_line_append(&options->ORPort_lines, "ORPort", "9002 IPv4Only");
+    r = parse_ports(options, 0, &msg, &n, &w);
+    tt_int_op(r, OP_EQ, 0);
+  }
+
+  ret = relay_find_addr_to_publish(options, AF_INET,
+                                   RELAY_FIND_ADDR_CACHE_ONLY, &cache_addr);
+  tt_assert(ret);
+  tt_assert(tor_addr_eq(&ipv4_addr, &cache_addr));
+
+  ret = relay_find_addr_to_publish(options, AF_INET6,
+                                   RELAY_FIND_ADDR_CACHE_ONLY, &cache_addr);
+  tt_assert(!ret);
+
+  /* Setup dual stack ORPort. */
   {
     int n, w, r;
     char *msg = NULL;
@@ -332,7 +371,7 @@ test_find_addr_to_publish(void *arg)
     tt_int_op(r, OP_EQ, 0);
   }
 
-  /* 1. Address located in the resolved cache. */
+  /* 3. Address located in the resolved cache. */
   ret = relay_find_addr_to_publish(options, AF_INET,
                                    RELAY_FIND_ADDR_CACHE_ONLY, &cache_addr);
   tt_assert(ret);
@@ -345,7 +384,7 @@ test_find_addr_to_publish(void *arg)
   resolved_addr_reset_last(AF_INET);
   resolved_addr_reset_last(AF_INET6);
 
-  /* 2. No IP in the resolve cache, go to the suggested cache. We will ignore
+  /* 4. No IP in the resolve cache, go to the suggested cache. We will ignore
    *    the find_my_address() code path because that is extensively tested in
    *    another unit tests. */
   resolved_addr_set_suggested(&ipv4_addr);
@@ -362,7 +401,7 @@ test_find_addr_to_publish(void *arg)
   resolve_addr_reset_suggested(AF_INET);
   resolve_addr_reset_suggested(AF_INET6);
 
-  /* 3. No IP anywhere. */
+  /* 5. No IP anywhere. */
   ret = relay_find_addr_to_publish(options, AF_INET,
                                    RELAY_FIND_ADDR_CACHE_ONLY, &cache_addr);
   tt_assert(!ret);

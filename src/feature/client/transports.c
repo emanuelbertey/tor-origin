@@ -115,6 +115,8 @@
 
 static smartlist_t *
 create_managed_proxy_environment(const managed_proxy_t *mp);
+static smartlist_t *
+transport_addresses(const transport_t *t, const char *placeholder);
 
 static inline int proxy_configuration_finished(const managed_proxy_t *mp);
 
@@ -1775,6 +1777,38 @@ get_transport_proxy_ports(void)
   return sl;
 }
 
+/** Return the addresses that can be used to connect to a transport,
+ *  formatted as strings. The caller is responsible for freeing the smartlist
+ *  and its contents. */
+static smartlist_t *
+transport_addresses(const transport_t *t, const char *placeholder)
+{
+  smartlist_t *addresses = smartlist_new();
+
+  /* If the transport proxy returned a non-null address, just use that. */
+  if (!tor_addr_is_null(&t->addr)) {
+    smartlist_add_asprintf(addresses, "%s", fmt_and_decorate_addr(&t->addr));
+    return addresses;
+  }
+
+  /* Otherwise, try using the bridge's IPv4 and IPv6 addresses. */
+  tor_addr_t addr;
+  if (relay_find_addr_to_publish(get_options(), AF_INET,
+                                 RELAY_FIND_ADDR_OR_OPTIONAL, &addr)) {
+    smartlist_add_asprintf(addresses, "%s", fmt_and_decorate_addr(&addr));
+  }
+  if (relay_find_addr_to_publish(get_options(), AF_INET6,
+                                 RELAY_FIND_ADDR_OR_OPTIONAL, &addr)) {
+    smartlist_add_asprintf(addresses, "%s", fmt_and_decorate_addr(&addr));
+  }
+
+  /* If that fails too, and the caller gave us a placeholder, use it. */
+  if (smartlist_len(addresses) == 0 && placeholder) {
+    smartlist_add_asprintf(addresses, "%s", placeholder);
+  }
+  return addresses;
+}
+
 /** Return the pluggable transport string that we should display in
  *  our extra-info descriptor. If we shouldn't display such a string,
  *  or we have nothing to display, return NULL. The string is
@@ -1800,29 +1834,12 @@ pt_get_extra_info_descriptor_string(void)
 
     SMARTLIST_FOREACH_BEGIN(mp->transports, const transport_t *, t) {
       char *transport_args = NULL;
-      const char *addrport = NULL;
+      smartlist_t *addresses = transport_addresses(t, NULL);
 
-      /* If the transport proxy returned "0.0.0.0" as its address, and
-       * we know our external IP address, use it. Otherwise, use the
-       * returned address. */
-      if (tor_addr_is_null(&t->addr)) {
-        tor_addr_t addr;
-        /* Attempt to find the IPv4 and then attempt to find the IPv6 if we
-         * can't find it. */
-        bool found = relay_find_addr_to_publish(get_options(), AF_INET,
-                                                RELAY_FIND_ADDR_NO_FLAG,
-                                                &addr);
-        if (!found) {
-          found = relay_find_addr_to_publish(get_options(), AF_INET6,
-                                             RELAY_FIND_ADDR_NO_FLAG, &addr);
-        }
-        if (!found) {
-          log_err(LD_PT, "Unable to find address for transport %s", t->name);
-          continue;
-        }
-        addrport = fmt_addrport(&addr, t->port);
-      } else {
-        addrport = fmt_addrport(&t->addr, t->port);
+      if (smartlist_len(addresses) == 0) {
+        log_err(LD_PT, "Unable to find address for transport %s", t->name);
+        smartlist_free(addresses);
+        continue;
       }
 
       /* If this transport has any arguments with it, prepend a space
@@ -1830,12 +1847,16 @@ pt_get_extra_info_descriptor_string(void)
       if (t->extra_info_args)
         tor_asprintf(&transport_args, " %s", t->extra_info_args);
 
-      smartlist_add_asprintf(string_chunks,
-                             "transport %s %s%s",
-                             t->name, addrport,
-                             transport_args ? transport_args : "");
+      SMARTLIST_FOREACH_BEGIN(addresses, char *, addr) {
+        smartlist_add_asprintf(string_chunks,
+                               "transport %s %s:%d%s",
+                               t->name, addr, t->port,
+                               transport_args ? transport_args : "");
+        tor_free(addr);
+      } SMARTLIST_FOREACH_END(addr);
 
       tor_free(transport_args);
+      smartlist_free(addresses);
     } SMARTLIST_FOREACH_END(t);
 
     /* Set transport-info line. */
@@ -1897,29 +1918,7 @@ pt_update_bridge_lines(void)
 
     SMARTLIST_FOREACH_BEGIN(mp->transports, const transport_t *, t) {
       char *transport_args = NULL;
-      const char *saddr = NULL;
-
-      /* If the transport proxy returned "0.0.0.0" as its address, display
-       * our external address if we know it, or a placeholder if we don't */
-      if (tor_addr_is_null(&t->addr)) {
-        tor_addr_t addr;
-        /* Attempt to find the IPv4 and then attempt to find the IPv6 if we
-         * can't find it. */
-        bool found = relay_find_addr_to_publish(get_options(), AF_INET,
-                                                RELAY_FIND_ADDR_NO_FLAG,
-                                                &addr);
-        if (!found) {
-          found = relay_find_addr_to_publish(get_options(), AF_INET6,
-                                             RELAY_FIND_ADDR_NO_FLAG, &addr);
-        }
-        if (found && !tor_addr_is_null(&addr)) {
-          saddr = fmt_and_decorate_addr(&addr);
-        } else {
-          saddr = "<IP ADDRESS>";
-        }
-      } else {
-        saddr = fmt_and_decorate_addr(&t->addr);
-      }
+      smartlist_t *addresses = transport_addresses(t, "<IP ADDRESS>");
 
       /* If this transport has any arguments with it, prepend a space
        * to them so that we can add them to the transport line, and replace
@@ -1933,9 +1932,14 @@ pt_update_bridge_lines(void)
         }
       }
 
-      smartlist_add_asprintf(string_chunks, "Bridge %s %s:%d %s%s",
-                             t->name, saddr, t->port, fingerprint,
-                             transport_args ? transport_args : "");
+      SMARTLIST_FOREACH_BEGIN(addresses, char *, addr) {
+        smartlist_add_asprintf(string_chunks, "Bridge %s %s:%d %s%s",
+                               t->name, addr, t->port, fingerprint,
+                               transport_args ? transport_args : "");
+        tor_free(addr);
+      } SMARTLIST_FOREACH_END(addr);
+
+      smartlist_free(addresses);
       tor_free(transport_args);
     } SMARTLIST_FOREACH_END(t);
   } SMARTLIST_FOREACH_END(mp);

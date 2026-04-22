@@ -203,10 +203,14 @@ address_can_be_used(const tor_addr_t *addr, const or_options_t *options,
    *
    * This is to cover the case where a relay/bridge might be run behind a
    * firewall on a local network to users can reach the network through it
-   * using Tor Browser for instance. */
+   * using Tor Browser for instance.
+   *
+   * Note the == 1, AssumeReachableIPv6 is an autobool.
+   */
   if (options->PublishServerDescriptor_ == NO_DIRINFO &&
       (options->AssumeReachable ||
-       (tor_addr_family(addr) == AF_INET6 && options->AssumeReachableIPv6))) {
+       (tor_addr_family(addr) == AF_INET6 &&
+        options->AssumeReachableIPv6 == 1))) {
     goto allow;
   }
 
