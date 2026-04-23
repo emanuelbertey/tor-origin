@@ -3575,29 +3575,34 @@ The next section describes the per service options that can only be set
 
 [[HiddenServiceExportCircuitID]] **HiddenServiceExportCircuitID** __protocol__::
    The onion service will use the given protocol to expose the global circuit
-   identifier of each inbound client circuit. The only
-   protocol supported right now \'haproxy'. This option is only for v3
-   services. (Default: none) +
+   identifier of each inbound client circuit. Supported protocols are
+   'haproxy' (alias: 'proxy-protocol-v1') for PROXY Protocol version 1 (text),
+   and 'proxy-protocol-v2' (alias: 'nginx') for PROXY Protocol version 2
+   (binary). This option is only for v3 services. (Default: none) +
      +
-   The haproxy option works in the following way: when the feature is
-   enabled, the Tor process will write a header line when a client is connecting
-   to the onion service. The header will look like this: +
-     +
-   "PROXY TCP6 fc00:dead:beef:4dad::ffff:ffff ::1 65535 42\r\n" +
-     +
-   We encode the "global circuit identifier" as the last 32-bits of the first
-   IPv6 address. All other values in the header can safely be ignored. You can
-   compute the global circuit identifier using the following formula given the
-   IPv6 address "fc00:dead:beef:4dad::AABB:CCDD": +
+   Both protocols encode the global circuit identifier in a fabricated IPv6
+   address of the form "fc00:dead:beef:4dad::AABB:CCDD", where AABBCCDD is the
+   32-bit circuit identifier. You can compute it using: +
      +
       global_circuit_id = (0xAA << 24) + (0xBB << 16) + (0xCC << 8) + 0xDD; +
      +
-   In the case above, where the last 32-bits are 0xffffffff, the global circuit
-   identifier would be 4294967295. You can use this value together with Tor's
-   control port to terminate particular circuits using their global
-   circuit identifiers. For more information about this see control-spec.txt. +
+   **PROXY Protocol v1 (haproxy, proxy-protocol-v1):** +
+   Writes a text header line when a client connects: +
      +
-   The HAProxy version 1 protocol is described in detail at
+   "PROXY TCP6 fc00:dead:beef:4dad::ffff:ffff ::1 65535 42\r\n" +
+     +
+   **PROXY Protocol v2 (proxy-protocol-v2, nginx):** +
+   Writes a binary header (59 bytes) containing the same fabricated IPv6
+   address for backward compatibility, plus a TLV (Type-Length-Value) field
+   with type 0xE0 containing the circuit ID as a 4-byte big-endian integer.
+   This allows v2-aware backends to parse the circuit ID directly from the
+   TLV without decoding the IPv6 address. The 'nginx' alias is provided
+   because nginx only supports PROXY Protocol v2. +
+     +
+   You can use the circuit identifier together with Tor's control port to
+   terminate particular circuits. For more information see control-spec.txt. +
+     +
+   The PROXY Protocol is described in detail at
    https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt
 
 [[HiddenServiceOnionBalanceInstance]] **HiddenServiceOnionBalanceInstance** **0**|**1**::

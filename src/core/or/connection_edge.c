@@ -79,6 +79,7 @@
 #include "core/or/reasons.h"
 #include "core/or/relay.h"
 #include "core/or/sendme.h"
+#include "core/proto/proto_haproxy.h"
 #include "core/proto/proto_http.h"
 #include "core/proto/proto_socks.h"
 #include "feature/client/addressmap.h"
@@ -974,19 +975,15 @@ connected_cell_format_payload(uint8_t *payload_out,
 }
 
 /* This is an onion service client connection: Export the client circuit ID
- * according to the HAProxy proxy protocol. */
+ * according to the PROXY Protocol. Supports both v1 (text) and v2 (binary). */
 STATIC void
 export_hs_client_circuit_id(edge_connection_t *edge_conn,
                             hs_circuit_id_protocol_t protocol)
 {
-  /* We only support HAProxy right now. */
-  if (protocol != HS_CIRCUIT_ID_PROTOCOL_HAPROXY)
+  /* Only proceed if we have a recognized protocol. */
+  if (protocol == HS_CIRCUIT_ID_PROTOCOL_NONE)
     return;
 
-  char *buf = NULL;
-  const char dst_ipv6[] = "::1";
-  /* See RFC4193 regarding fc00::/7 */
-  const char src_ipv6_prefix[] = "fc00:dead:beef:4dad:";
   uint16_t dst_port = 0;
   uint16_t src_port = 1; /* default value */
   uint32_t gid = 0; /* default value */
@@ -1002,15 +999,31 @@ export_hs_client_circuit_id(edge_connection_t *edge_conn,
     dst_port = edge_conn->hs_ident->orig_virtual_port;
   }
 
-  /* Build the string */
-  tor_asprintf(&buf, "PROXY TCP6 %s:%x:%x %s %d %d\r\n",
-               src_ipv6_prefix,
-               gid >> 16, gid & 0x0000ffff,
-               dst_ipv6, src_port, dst_port);
+  if (protocol == HS_CIRCUIT_ID_PROTOCOL_HAPROXY) {
+    /* PROXY Protocol v1 (text format) */
+    char *buf = NULL;
+    const char dst_ipv6[] = "::1";
+    /* See RFC4193 regarding fc00::/7 */
+    const char src_ipv6_prefix[] = "fc00:dead:beef:4dad:";
 
-  connection_buf_add(buf, strlen(buf), TO_CONN(edge_conn));
+    tor_asprintf(&buf, "PROXY TCP6 %s:%x:%x %s %d %d\r\n",
+                 src_ipv6_prefix,
+                 gid >> 16, gid & 0x0000ffff,
+                 dst_ipv6, src_port, dst_port);
 
-  tor_free(buf);
+    connection_buf_add(buf, strlen(buf), TO_CONN(edge_conn));
+    tor_free(buf);
+
+  } else if (protocol == HS_CIRCUIT_ID_PROTOCOL_HAPROXY_V2) {
+    /* PROXY Protocol v2 (binary format) */
+    size_t buf_len = 0;
+    char *buf = haproxy_format_proxy_header_v2(gid, src_port, dst_port,
+                                               &buf_len);
+    if (buf) {
+      connection_buf_add(buf, buf_len, TO_CONN(edge_conn));
+      tor_free(buf);
+    }
+  }
 }
 
 /** Connected handler for exit connections: start writing pending

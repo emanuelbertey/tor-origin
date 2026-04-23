@@ -204,8 +204,11 @@ typedef enum {
   /** Don't expose the circuit id. */
   HS_CIRCUIT_ID_PROTOCOL_NONE,
 
-  /** Use the HAProxy proxy protocol. */
-  HS_CIRCUIT_ID_PROTOCOL_HAPROXY
+  /** Use PROXY Protocol v1 (text format). */
+  HS_CIRCUIT_ID_PROTOCOL_HAPROXY,
+
+  /** Use PROXY Protocol v2 (binary format). */
+  HS_CIRCUIT_ID_PROTOCOL_HAPROXY_V2
 } hs_circuit_id_protocol_t;
 
 /** Service configuration. The following are set from the torrc options either

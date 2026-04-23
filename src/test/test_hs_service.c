@@ -39,6 +39,7 @@
 #include "core/or/circuituse.h"
 #include "core/or/connection_edge.h"
 #include "core/or/edge_connection_st.h"
+#include "core/proto/proto_haproxy.h"
 #include "core/or/relay.h"
 #include "core/or/versions.h"
 #include "feature/dirauth/dirvote.h"
@@ -2232,6 +2233,82 @@ test_export_client_circuit_id(void *arg)
   export_hs_client_circuit_id(edge_conn, service->config.circuit_id_protocol);
   cp1 = buf_get_contents(conn->outbuf, &sz);
   tt_str_op(cp1, OP_EQ, "PROXY TCP6 fc00:dead:beef:4dad::1:6 ::1 6 42\r\n");
+  tor_free(cp1);
+
+  /* ===== Test PROXY Protocol v2 (binary format) ===== */
+
+  /* Check that v2 protocol is detected */
+  service->config.circuit_id_protocol = HS_CIRCUIT_ID_PROTOCOL_HAPROXY_V2;
+  tt_int_op(HS_CIRCUIT_ID_PROTOCOL_HAPROXY_V2, OP_EQ,
+            hs_service_exports_circuit_id(&service->keys.identity_pk));
+
+  /* Test v2 with gid=666 */
+  or_circ->global_identifier = 666;
+  export_hs_client_circuit_id(edge_conn, service->config.circuit_id_protocol);
+  cp1 = buf_get_contents(conn->outbuf, &sz);
+
+  /* v2 header should be 59 bytes: 12 (sig) + 4 (hdr) + 36 (addrs) + 7 (TLV) */
+  tt_int_op(sz, OP_EQ, 59);
+
+  /* Check PROXY Protocol v2 signature (12 bytes) */
+  const uint8_t expected_sig[] = {
+    0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51,
+    0x55, 0x49, 0x54, 0x0A
+  };
+  tt_mem_op(cp1, OP_EQ, expected_sig, 12);
+
+  /* Check version/command (0x21 = v2, PROXY) and family (0x21 = IPv6, TCP) */
+  tt_int_op((uint8_t)cp1[12], OP_EQ, 0x21);
+  tt_int_op((uint8_t)cp1[13], OP_EQ, 0x21);
+
+  /* Check address block length: 36 + 7 = 43 (0x002B in network order) */
+  tt_int_op((uint8_t)cp1[14], OP_EQ, 0x00);
+  tt_int_op((uint8_t)cp1[15], OP_EQ, 0x2B);
+
+  /* Check source IPv6 prefix: fc00:dead:beef:4dad:: */
+  tt_int_op((uint8_t)cp1[16], OP_EQ, 0xfc);
+  tt_int_op((uint8_t)cp1[17], OP_EQ, 0x00);
+  tt_int_op((uint8_t)cp1[18], OP_EQ, 0xde);
+  tt_int_op((uint8_t)cp1[19], OP_EQ, 0xad);
+  tt_int_op((uint8_t)cp1[20], OP_EQ, 0xbe);
+  tt_int_op((uint8_t)cp1[21], OP_EQ, 0xef);
+  tt_int_op((uint8_t)cp1[22], OP_EQ, 0x4d);
+  tt_int_op((uint8_t)cp1[23], OP_EQ, 0xad);
+
+  /* Check circuit ID embedded in IPv6 (bytes 28-31): 666 = 0x0000029a */
+  uint32_t v2_gid = ((uint8_t)cp1[28] << 24) | ((uint8_t)cp1[29] << 16) |
+                    ((uint8_t)cp1[30] << 8) | (uint8_t)cp1[31];
+  tt_int_op(v2_gid, OP_EQ, 666);
+
+  /* Check destination is ::1 (bytes 32-47) */
+  for (int i = 32; i < 47; i++) {
+    tt_int_op((uint8_t)cp1[i], OP_EQ, 0);
+  }
+  tt_int_op((uint8_t)cp1[47], OP_EQ, 1);
+
+  /* Check TLV type (0xE0 for Tor circuit ID) at offset 52 */
+  tt_int_op((uint8_t)cp1[52], OP_EQ, 0xE0);
+
+  /* Check TLV length (4 bytes) at offset 53-54 */
+  tt_int_op((uint8_t)cp1[53], OP_EQ, 0x00);
+  tt_int_op((uint8_t)cp1[54], OP_EQ, 0x04);
+
+  /* Check TLV value (circuit ID in network order) at offset 55-58 */
+  uint32_t tlv_gid = ((uint8_t)cp1[55] << 24) | ((uint8_t)cp1[56] << 16) |
+                     ((uint8_t)cp1[57] << 8) | (uint8_t)cp1[58];
+  tt_int_op(tlv_gid, OP_EQ, 666);
+  tor_free(cp1);
+
+  /* Test v2 with UINT32_MAX */
+  or_circ->global_identifier = UINT32_MAX;
+  export_hs_client_circuit_id(edge_conn, service->config.circuit_id_protocol);
+  cp1 = buf_get_contents(conn->outbuf, &sz);
+  tt_int_op(sz, OP_EQ, 59);
+
+  /* Check circuit ID in TLV is UINT32_MAX (0xffffffff) */
+  uint32_t max_tlv_gid = ((uint8_t)cp1[55] << 24) | ((uint8_t)cp1[56] << 16) |
+                         ((uint8_t)cp1[57] << 8) | (uint8_t)cp1[58];
+  tt_int_op(max_tlv_gid, OP_EQ, UINT32_MAX);
 
  done:
   UNMOCK(connection_write_to_buf_impl_);

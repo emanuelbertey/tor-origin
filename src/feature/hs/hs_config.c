@@ -190,14 +190,20 @@ helper_parse_circuit_id_protocol(const char *key, const char *value, int *ok)
   hs_circuit_id_protocol_t ret = HS_CIRCUIT_ID_PROTOCOL_NONE;
   *ok = 0;
 
-  if (! strcasecmp(value, "haproxy")) {
+  if (!strcasecmp(value, "haproxy") ||
+      !strcasecmp(value, "proxy-protocol-v1")) {
     *ok = 1;
     ret = HS_CIRCUIT_ID_PROTOCOL_HAPROXY;
-  } else if (! strcasecmp(value, "none")) {
+  } else if (!strcasecmp(value, "proxy-protocol-v2") ||
+             !strcasecmp(value, "nginx")) {
+    *ok = 1;
+    ret = HS_CIRCUIT_ID_PROTOCOL_HAPROXY_V2;
+  } else if (!strcasecmp(value, "none")) {
     *ok = 1;
     ret = HS_CIRCUIT_ID_PROTOCOL_NONE;
   } else {
-    log_warn(LD_CONFIG, "%s must be 'haproxy' or 'none'.", key);
+    log_warn(LD_CONFIG, "%s must be 'haproxy', 'proxy-protocol-v1', "
+             "'proxy-protocol-v2', 'nginx', or 'none'.", key);
     goto err;
   }
 
