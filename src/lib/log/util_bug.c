@@ -12,10 +12,8 @@
 #include "lib/log/log.h"
 #include "lib/err/backtrace.h"
 #include "lib/err/torerr.h"
-#ifdef TOR_UNIT_TESTS
 #include "lib/smartlist_core/smartlist_core.h"
 #include "lib/smartlist_core/smartlist_foreach.h"
-#endif
 #include "lib/malloc/malloc.h"
 #include "lib/string/printf.h"
 #include "lib/thread/threads.h"
@@ -103,24 +101,83 @@ tor_assertion_failed_(const char *fname, unsigned int line,
 }
 
 static atomic_counter_t total_bug_reached;
+static tor_mutex_t bug_counter_mutex;
+static smartlist_t *bug_counts = NULL;
+static int tor_counter_initialized = 0;
 
 void
 tor_bug_init_counter(void)
 {
-  atomic_counter_init(&total_bug_reached);
+  if (!tor_counter_initialized) {
+    atomic_counter_init(&total_bug_reached);
+    tor_mutex_init_nonrecursive(&bug_counter_mutex);
+    bug_counts = smartlist_new();
+    tor_counter_initialized = 1;
+  }
+}
+
+void
+tor_bug_free_counter(void)
+{
+  if (!bug_counts) {
+    return;
+  }
+
+  tor_mutex_acquire(&bug_counter_mutex);
+  SMARTLIST_FOREACH_BEGIN(bug_counts, bug_count_t *, data)
+  {
+    tor_free(data->func);
+    tor_free(data);
+  }
+  SMARTLIST_FOREACH_END(data);
+  smartlist_free(bug_counts);
+  bug_counts = NULL;
+  tor_mutex_release(&bug_counter_mutex);
+  tor_counter_initialized = 0;
 }
 
 /** Helper to update BUG count in metrics. */
 void
-tor_bug_increment_count_(void)
+tor_bug_increment_count_(const char *const func)
 {
   atomic_counter_add(&total_bug_reached, 1);
+
+  if (!func) {
+    return;
+  }
+
+  int found = 0;
+  tor_mutex_acquire(&bug_counter_mutex);
+  SMARTLIST_FOREACH_BEGIN(bug_counts, bug_count_t *, data)
+  {
+    if (!strcmp(data->func, func)) {
+      data->count++;
+      found = 1;
+      break;
+    }
+  }
+  SMARTLIST_FOREACH_END(data);
+
+  if (!found) {
+    bug_count_t *new_bug = tor_malloc_zero(sizeof(bug_count_t));
+    new_bug->func = tor_strdup(func);
+    new_bug->count = 1;
+    smartlist_add(bug_counts, new_bug);
+  }
+
+  tor_mutex_release(&bug_counter_mutex);
 }
 
 size_t
 tor_bug_get_count(void)
 {
   return atomic_counter_get(&total_bug_reached);
+}
+
+smartlist_t *
+tor_bug_get_counts_list(void)
+{
+  return bug_counts;
 }
 
 /** Helper for tor_assert_nonfatal: report the assertion failure. */
@@ -135,7 +192,7 @@ tor_bug_occurred_(const char *fname, unsigned int line,
   if (! once) {
     // _once assertions count from the macro directly so we count them as many
     // times as they are reached, and not just once.
-    tor_bug_increment_count_();
+    tor_bug_increment_count_(func);
   }
   if (! expr) {
     if (capturing_bugs()) {

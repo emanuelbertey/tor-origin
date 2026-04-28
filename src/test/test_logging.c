@@ -2,12 +2,17 @@
 /* See LICENSE for licensing information */
 
 #define CONFIG_PRIVATE
+#define METRICS_STORE_ENTRY_PRIVATE
 
 #include "orconfig.h"
 #include "core/or/or.h"
 #include "app/config/config.h"
 #include "lib/err/torerr.h"
 #include "lib/log/log.h"
+#include "lib/log/log_sys.h"
+#include "lib/log/util_bug.h"
+#include "lib/metrics/metrics_store.h"
+#include "lib/subsys/subsys.h"
 #include "test/test.h"
 
 #ifdef HAVE_UNISTD_H
@@ -181,9 +186,111 @@ test_ratelim(void *arg)
   tor_free(msg);
 }
 
+static void
+test_bug_tracking(void *arg)
+{
+  (void)arg;
+  smartlist_t *counts = NULL;
+  size_t total_before = tor_bug_get_count();
+
+  /* Manually increment bug counts for fake functions */
+  tor_bug_increment_count_("foo");
+  tor_bug_increment_count_("foo");
+  tor_bug_increment_count_("bar");
+
+  /* Check global total */
+  size_t total_after = tor_bug_get_count();
+  tt_int_op(total_after, OP_EQ, total_before + 3);
+
+  /* Check per-function counts */
+  counts = tor_bug_get_counts_list();
+  tt_assert(counts);
+  tt_int_op(smartlist_len(counts), OP_GE, 2);
+
+  int found_foo = 0;
+  int found_bar = 0;
+
+  SMARTLIST_FOREACH_BEGIN(counts, bug_count_t *, b) {
+    if (!strcmp(b->func, "foo")) {
+      tt_u64_op(b->count, OP_EQ, 2);
+      found_foo = 1;
+
+    } else if (!strcmp(b->func, "bar")) {
+      tt_u64_op(b->count, OP_EQ, 1);
+      found_bar = 1;
+    }
+  } SMARTLIST_FOREACH_END(b);
+
+  tt_assert(found_foo);
+  tt_assert(found_bar);
+
+  /* Verify cleanup logic */
+  tor_bug_free_counter();
+  tt_ptr_op(tor_bug_get_counts_list(), OP_EQ, NULL);
+
+ done:
+  ;
+}
+
+static void
+test_bug_metrics(void *arg)
+{
+  (void)arg;
+  const smartlist_t *stores = NULL;
+  metrics_store_t *store = NULL;
+  smartlist_t *entries = NULL;
+
+  /* Ensure a clean state */
+  tor_bug_free_counter();
+
+  /* Initialize counters and add some bugs */
+  tor_bug_init_counter();
+  tor_bug_increment_count_("foo");
+  tor_bug_increment_count_("foo");
+  tor_bug_increment_count_("bar");
+
+  tt_assert(sys_logging.get_metrics);
+  stores = sys_logging.get_metrics();
+  tt_assert(stores);
+  tt_int_op(smartlist_len(stores), OP_EQ, 1);
+  store = smartlist_get(stores, 0);
+
+  /* Find the bug metric entries */
+  entries = metrics_store_get_all(store, "tor_bug_reached_count");
+  tt_assert(entries);
+  tt_int_op(smartlist_len(entries), OP_EQ, 3);
+
+  int found_global = 0;
+  int found_foo = 0;
+  int found_bar = 0;
+
+  SMARTLIST_FOREACH_BEGIN(entries, metrics_store_entry_t *, entry) {
+    if (smartlist_len(entry->labels) == 0) {
+      /* Global total */
+      tt_int_op(metrics_store_entry_get_value(entry), OP_EQ, 3);
+      found_global = 1;
+    } else if (metrics_store_entry_has_label(entry, "function=\"foo\"")) {
+      tt_int_op(metrics_store_entry_get_value(entry), OP_EQ, 2);
+      found_foo = 1;
+    } else if (metrics_store_entry_has_label(entry, "function=\"bar\"")) {
+      tt_int_op(metrics_store_entry_get_value(entry), OP_EQ, 1);
+      found_bar = 1;
+    }
+  } SMARTLIST_FOREACH_END(entry);
+
+  tt_assert(found_global);
+  tt_assert(found_foo);
+  tt_assert(found_bar);
+
+ done:
+  ;
+}
+
 struct testcase_t logging_tests[] = {
   { "sigsafe_err_fds", test_get_sigsafe_err_fds, TT_FORK, NULL, NULL },
   { "sigsafe_err", test_sigsafe_err, TT_FORK, NULL, NULL },
   { "ratelim", test_ratelim, 0, NULL, NULL },
+  { "bug_tracking", test_bug_tracking, TT_FORK, NULL, NULL },
+  { "bug_metrics", test_bug_metrics, TT_FORK, NULL, NULL },
   END_OF_TESTCASES
 };

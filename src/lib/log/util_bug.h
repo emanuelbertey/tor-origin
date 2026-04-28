@@ -192,7 +192,7 @@
   STMT_END
 #define tor_assert_nonfatal_unreached_once() STMT_BEGIN                 \
   static int warning_logged__ = 0;                                      \
-  tor_bug_increment_count_();                                           \
+  tor_bug_increment_count_(__func__);                                   \
   if (!warning_logged__) {                                              \
     warning_logged__ = 1;                                               \
     tor_bug_occurred_(SHORT_FILE__, __LINE__, __func__, NULL, 1, NULL); \
@@ -200,8 +200,8 @@
   STMT_END
 #define tor_assert_nonfatal_once(cond) STMT_BEGIN                       \
   static int warning_logged__ = 0;                                      \
-  if (!ASSERT_PREDICT_LIKELY_(cond)) {                                   \
-    tor_bug_increment_count_();                                         \
+  if (!ASSERT_PREDICT_LIKELY_(cond)) {                                  \
+    tor_bug_increment_count_(__func__);                                 \
     if (!warning_logged__) {                                            \
       warning_logged__ = 1;                                             \
       tor_bug_occurred_(SHORT_FILE__, __LINE__, __func__, #cond, 1, NULL);\
@@ -220,7 +220,7 @@
       static int var = 0;                                               \
       int bool_result = !!(cond);                                       \
       if (bool_result) {                                                \
-        tor_bug_increment_count_();                                     \
+        tor_bug_increment_count_(__func__);                             \
         if (!var) {                                                     \
           var = 1;                                                      \
           tor_bug_occurred_(SHORT_FILE__, __LINE__, __func__,           \
@@ -232,9 +232,9 @@
 #define IF_BUG_ONCE__(cond,var)                                         \
   static int var = 0;                                                   \
   if ((cond) ?                                                          \
-      (var ? (tor_bug_increment_count_(), 1) :                          \
+      (var ? (tor_bug_increment_count_(__func__), 1) :                  \
        (var=1,                                                          \
-        tor_bug_increment_count_(),                                     \
+        tor_bug_increment_count_(__func__),                             \
         tor_bug_occurred_(SHORT_FILE__, __LINE__, __func__,             \
                           ("!("#cond")"), 1, NULL),                     \
         1))                                                             \
@@ -277,12 +277,18 @@
  */
 #define tor_fragile_assert() tor_assert_nonfatal_unreached_once()
 
+typedef struct bug_count_t {
+    char *func;
+    uint64_t count;
+} bug_count_t;
+
 void tor_assertion_failed_(const char *fname, unsigned int line,
                            const char *func, const char *expr,
                            const char *fmt, ...)
     CHECK_PRINTF(5,6);
-void tor_bug_increment_count_(void);
+void tor_bug_increment_count_(const char *const func);
 size_t tor_bug_get_count(void);
+smartlist_t *tor_bug_get_counts_list(void);
 void tor_bug_occurred_(const char *fname, unsigned int line,
                        const char *func, const char *expr,
                        int once, const char *fmt, ...)
@@ -290,6 +296,7 @@ void tor_bug_occurred_(const char *fname, unsigned int line,
 
 void tor_abort_(void) ATTR_NORETURN;
 void tor_bug_init_counter(void);
+void tor_bug_free_counter(void);
 
 #ifdef _WIN32
 #define SHORT_FILE__ (tor_fix_source_file(__FILE__))
