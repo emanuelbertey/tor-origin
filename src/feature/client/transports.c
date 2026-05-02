@@ -777,6 +777,9 @@ managed_proxy_destroy(managed_proxy_t *mp,
   /* free the argv */
   free_execve_args(mp->argv);
 
+  /* free program name */
+  tor_free(mp->prog_name);
+
   /* free the outgoing proxy URI */
   tor_free(mp->proxy_uri);
 
@@ -1290,7 +1293,7 @@ parse_log_line(const char *line, managed_proxy_t *mp)
   }
 
   tor_log(log_severity, LD_PT, "Managed proxy \"%s\": %s",
-          mp->argv[0], message->value);
+          mp->prog_name ? mp->prog_name : "", message->value);
 
   /* Prepend the PT name. */
   config_line_prepend(&values, "PT", mp->argv[0]);
@@ -1628,6 +1631,7 @@ managed_proxy_create(const smartlist_t *with_transport_list,
   mp->argv = proxy_argv;
   mp->transports = smartlist_new();
   mp->proxy_uri = get_pt_proxy_uri();
+  mp->prog_name = get_basename(mp->argv[0]);
 
   /* Gets set in launch_managed_proxy(). */
   mp->process = NULL;

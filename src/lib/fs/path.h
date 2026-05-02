@@ -33,5 +33,6 @@ char *make_path_absolute(const char *fname);
 struct smartlist_t *tor_glob(const char *pattern);
 bool has_glob(const char *s);
 struct smartlist_t *get_glob_opened_files(const char *pattern);
+char *get_basename(const char *path);
 
 #endif /* !defined(TOR_PATH_H) */

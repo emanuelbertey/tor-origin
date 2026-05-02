@@ -39,6 +39,9 @@
 #else /* !(defined(_WIN32)) */
 #include <dirent.h>
 #include <glob.h>
+#ifndef _GNU_SOURCE
+#include <libgen.h> // for POSIX' basename()
+#endif
 #endif /* defined(_WIN32) */
 
 #include <errno.h>
@@ -711,4 +714,64 @@ struct smartlist_t *
 get_glob_opened_files(const char *pattern)
 {
   return get_glob_paths(pattern, unglob_opened_files, false);
+}
+
+/** Extract the file name from a file system path. On success returns a heap
+ *  allocated string containing the extracted file name (the caller is
+ *  responsible for free()ing it), NULL on error or when `path` is NULL or an
+ *  empty string. */
+char *
+get_basename(const char *path)
+{
+  const size_t path_len = strlen(path);
+
+  if (!path || path_len == 0)
+    return NULL;
+
+  char *filename = NULL;
+
+#ifdef _WIN32
+  // Since on Windows there are two path separators, the primary '\' and
+  // the alternative one '/', there is also a possibility to mix them up.
+  // Here we check the presence of both separators for being able to extract
+  // the file name correctly.
+
+  char *pos1 = strrchr(path, '\\'), *pos2 = strrchr(path, '/');
+
+  if (!pos1 && !pos2) {
+    filename = (char *)path;
+  } else {
+    // Contains the check for mixed path separators in use
+    filename = pos1 && pos2 ? pos1 > pos2 ? pos1 : pos2 : pos1 ? pos1 : pos2;
+    ++filename;
+  }
+#elif defined _GNU_SOURCE
+  // Use GNU's version of basename() if available
+  filename = basename(path);
+#elif defined _LIBGEN_H || defined _LIBGEN_H_
+  // Use POSIX' version of basename()
+
+  // For POSIX' basename() a copy of `path` is required since it might
+  // want to modify the memory location pointed to by it's argument.
+  const size_t copy_len = path_len + 1;
+  char _path_[1024];
+
+  // Don't handle file paths that are longer than the buffer length
+  if (copy_len > sizeof _path_)
+    return NULL;
+
+  memcpy(_path_, path, copy_len);
+  filename = basename(_path_);
+#else
+  filename = strrchr(path, PATH_SEPARATOR[0]);
+  if (filename)
+    ++filename;
+  else
+    filename = (char *)path;
+#endif
+
+  if (filename)
+    return tor_strdup(filename);
+
+  return NULL;
 }
