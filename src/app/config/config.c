@@ -4463,9 +4463,17 @@ load_torrc_from_disk(const config_line_t *cmd_arg, int defaults_file)
       !(st == FN_FILE || st == FN_EMPTY) ||
       !(cf = read_file_to_str(fname,0,NULL))) {
     if (using_default_torrc == 1 || ignore_missing_torrc) {
-      if (!defaults_file)
+      if (!defaults_file){
         log_notice(LD_CONFIG, "Configuration file \"%s\" not present, "
             "using reasonable defaults.", fname);
+#ifdef _WIN32
+        log_notice(LD_CONFIG,
+          "Using \"%%AppData%%\\\\Tor\" as configuration directory.");
+#else
+        log_notice(LD_CONFIG,
+          "Using \"$HOME/.tor\" as configuration directory.");
+#endif
+      }
       tor_free(fname); /* sets fname to NULL */
       *fname_var = NULL;
       cf = tor_strdup("");
