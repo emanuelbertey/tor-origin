@@ -409,7 +409,11 @@ format_msg(char *buf, size_t buf_len,
     n += strlen(tor_bug_suffix);
   }
 
-  buf[n]='\n';
+  if ((n != 0) && (buf[n-1] == '\n')) {
+    buf[n]='\0';
+  } else {
+    buf[n]='\n';
+  }
   buf[n+1]='\0';
   *msg_len_out = n+1;
   return end_of_prefix;

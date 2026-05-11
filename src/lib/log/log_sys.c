@@ -14,12 +14,43 @@
 #include "lib/log/util_bug.h"
 #include "lib/metrics/metrics_store.h"
 
+#ifdef TOR_WITH_MIMALLOC
+#include <mimalloc.h>
+#endif
+
+#ifdef TOR_WITH_MIMALLOC
+static void
+tor_mimalloc_out_fn(const char *msg, void *arg)
+{
+  log_domain_mask_t d = (LD_MM);
+
+  if (!!arg) d = *((log_domain_mask_t *) arg);
+
+  tor_log(LOG_NOTICE, d, "%s", msg);
+}
+
+static void
+mimalloc_log_initialize(void)
+{
+  mi_register_output(&tor_mimalloc_out_fn, NULL);
+}
+
+static void
+mimalloc_log_shutdown(void)
+{
+  mi_register_output(NULL, NULL);
+}
+#endif /* TOR_WITH_MIMALLOC */
+
 static metrics_store_t *the_store;
 
 static int
 subsys_logging_initialize(void)
 {
   init_logging(0);
+#ifdef TOR_WITH_MIMALLOC
+  mimalloc_log_initialize();
+#endif
   the_store = metrics_store_new();
   return 0;
 }
@@ -27,6 +58,9 @@ subsys_logging_initialize(void)
 static void
 subsys_logging_shutdown(void)
 {
+#ifdef TOR_WITH_MIMALLOC
+  mimalloc_log_shutdown();
+#endif
   logs_free_all();
   escaped(NULL);
 }

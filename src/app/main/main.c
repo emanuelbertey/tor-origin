@@ -103,6 +103,10 @@
 #include <systemd/sd-daemon.h>
 #endif /* defined(HAVE_SYSTEMD) */
 
+#ifdef TOR_WITH_MIMALLOC
+#include <mimalloc-stats.h>
+#endif
+
 /********* PROTOTYPES **********/
 
 static void dumpmemusage(int severity);
@@ -331,6 +335,17 @@ dumpmemusage(int severity)
   dump_dns_mem_usage(severity);
 }
 
+#ifdef TOR_WITH_MIMALLOC
+static void
+tor_log_mimalloc_stats(log_domain_mask_t ldm) {
+  log_domain_mask_t arg = ldm;
+
+  tor_log(LOG_NOTICE, ldm, "--- mimalloc stats begin ---");
+  mi_stats_print_out(NULL, (void *) &arg);
+  tor_log(LOG_NOTICE, ldm, "--- mimalloc stats end -----");
+}
+#endif /* TOR_WITH_MIMALLOC */
+
 /** Write all statistics to the log, with log level <b>severity</b>. Called
  * in response to a SIGUSR1. */
 static void
@@ -430,6 +445,10 @@ dumpstats(int severity)
 
   tor_log(severity, LD_NET, "--------------- Dumping memory information:");
   dumpmemusage(severity);
+
+#ifdef TOR_WITH_MIMALLOC
+  tor_log_mimalloc_stats(LD_NET);
+#endif
 
   rep_hist_dump_stats(now,severity);
   hs_service_dump_stats(severity);
@@ -1403,12 +1422,24 @@ pubsub_connect(void)
   }
 }
 
+#ifdef TOR_WITH_MIMALLOC
+static void
+tor_mimalloc_init(void)
+{
+  mi_option_set_enabled(mi_option_show_errors, true);
+}
+#endif /* TOR_WITH_MIMALLOC */
+
 /* Main entry point for the Tor process.  Called from tor_main(), and by
  * anybody embedding Tor. */
 int
 tor_run_main(const tor_main_configuration_t *tor_cfg)
 {
   int result = 0;
+
+#ifdef TOR_WITH_MIMALLOC
+  tor_mimalloc_init();
+#endif
 
 #ifdef EVENT_SET_MEM_FUNCTIONS_IMPLEMENTED
   event_set_mem_functions(tor_malloc_, tor_realloc_, tor_free_);

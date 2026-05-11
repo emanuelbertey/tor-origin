@@ -51,6 +51,10 @@
 #include <unistd.h>
 #endif
 
+#ifdef TOR_WITH_MIMALLOC
+#include <mimalloc.h>
+#endif
+
 /**
  * Helper: Add a copy of <b>arg</b> to the owned arguments of <b>cfg</b>.
  * Return 0 on success, -1 on failure.
@@ -143,6 +147,14 @@ tor_api_get_provider_version(void)
   return "tor " VERSION;
 }
 
+#ifdef TOR_WITH_MIMALLOC
+static void
+tor_mimalloc_init(void)
+{
+  mi_option_set_enabled(mi_option_show_errors, true);
+}
+#endif /* TOR_WITH_MIMALLOC */
+
 /* Main entry point for the Tor process.  Called from main().
  *
  * This function is distinct from main() only so we can link main.c into
@@ -154,7 +166,13 @@ tor_api_get_provider_version(void)
 int
 tor_main(int argc, char *argv[])
 {
-  tor_main_configuration_t *cfg = tor_main_configuration_new();
+  tor_main_configuration_t *cfg = NULL;
+
+#ifdef TOR_WITH_MIMALLOC
+  tor_mimalloc_init();
+#endif
+
+  cfg = tor_main_configuration_new();
   if (!cfg) {
     puts("INTERNAL ERROR: Allocation failure. Cannot proceed");
     return 1;

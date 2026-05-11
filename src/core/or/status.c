@@ -39,6 +39,10 @@
 #include "feature/nodelist/routerinfo_st.h"
 #include "lib/tls/tortls.h"
 
+#ifdef TOR_WITH_MIMALLOC
+#include <mimalloc-stats.h>
+#endif
+
 static void log_accounting(const time_t now, const or_options_t *options);
 
 /** Return the total number of circuits. */
@@ -177,6 +181,17 @@ note_circ_closed_for_unrecognized_cells(time_t n_seconds, uint32_t n_cells)
     n_secs_on_circs_with_unrecognized_cells += (uint64_t) n_seconds;
 }
 
+#ifdef TOR_WITH_MIMALLOC
+static void
+tor_log_mimalloc_stats(log_domain_mask_t ldm) {
+  log_domain_mask_t arg = ldm;
+
+  tor_log(LOG_NOTICE, ldm, "--- mimalloc stats begin ---");
+  mi_stats_print_out(NULL, (void *) &arg);
+  tor_log(LOG_NOTICE, ldm, "--- mimalloc stats end -----");
+}
+#endif
+
 /** Log a "heartbeat" message describing Tor's status and history so that the
  * user can know that there is indeed a running Tor.  Return 0 on success and
  * -1 on failure. */
@@ -291,6 +306,10 @@ log_heartbeat(time_t now)
 
   /** Now, if we are an HS service, log some stats about our usage */
   log_onion_service_stats();
+
+#ifdef TOR_WITH_MIMALLOC
+  tor_log_mimalloc_stats(LD_HEARTBEAT);
+#endif
 
   tor_free(uptime);
   tor_free(bw_sent);
