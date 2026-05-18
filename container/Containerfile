@@ -1,0 +1,77 @@
+FROM containers.torproject.org/tpo/tpa/base-images/debian:stable AS build
+
+ARG BRANCH=main
+ARG UPSTREAM=https://gitlab.torproject.org/tpo/core/tor.git
+RUN echo "Building tor based off of: $BRANCH"
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y --no-install-recommends \
+      git \
+      libevent-dev \
+      libssl-dev \
+      zlib1g-dev \
+      build-essential \
+      automake && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Clone the requested ref if it exists upstream; otherwise fall back to main
+RUN set -eux; \
+    REF="$BRANCH"; \
+    if ! git ls-remote --exit-code --heads "$UPSTREAM" "$REF" >/dev/null 2>&1 \
+       && ! git ls-remote --exit-code --tags  "$UPSTREAM" "$REF" >/dev/null 2>&1; then \
+      echo "Upstream ref '$REF' not found; falling back to 'main'"; \
+      REF=main; \
+    fi; \
+    git clone --depth 1 --branch "$REF" "$UPSTREAM" tor
+WORKDIR tor
+RUN ./autogen.sh
+RUN ./configure \
+      --prefix=/usr/local \
+      --sysconfdir=/etc \
+      --localstatedir=/var \
+      --datadir=/var/lib \
+      --disable-asciidoc \
+      --disable-html-manual \
+      --disable-manpage
+RUN make -j$(nproc)
+RUN make install DESTDIR=/out
+
+# Gather a minimal runtime rootfs:
+#  - tor binary + shared data (geoip files)
+#  - all needed shared libraries (including the dynamic loader)
+#  - a writable DataDirectory for a non-root UID (Tor will default to $HOME/.tor if unset;
+#    we set HOME so Tor writes under /var/lib/tor without needing torrc)
+RUN set -eux; \
+  mkdir -p /out/rootfs/usr/local/bin /out/rootfs/usr/local/share /out/rootfs/var/lib/tor; \
+  # tor binary
+  cp -a /out/usr/local/bin/tor /out/rootfs/usr/local/bin/; \
+  # optional but recommended: ship geoip files that make install put in /var/lib/tor
+  if [ -d /out/var/lib/tor ]; then cp -a /out/var/lib/tor/* /out/rootfs/var/lib/tor/; fi; \
+  # 1) copy the ELF interpreter (dynamic loader) explicitly
+  interp="$(readelf -W -l /out/usr/local/bin/tor | awk '/Requesting program interpreter/ {print $NF}' | tr -d ']')"; \
+  mkdir -p "/out/rootfs$(dirname "$interp")"; \
+  cp -avL "$interp" "/out/rootfs$interp"; \
+  # 2) copy all other linked shared libs (arch-agnostic; dereference symlinks)
+  ldd /out/usr/local/bin/tor \
+    | awk '/=> \// {print $3}  /^\/(lib|usr\/lib|lib64)\// {print $1}' \
+    | sort -u \
+    | while read -r so; do \
+        [ -n "$so" ] || continue; \
+        mkdir -p "/out/rootfs$(dirname "$so")"; \
+        cp -avL "$so" "/out/rootfs$so"; \
+      done; \
+  chmod 700 /out/rootfs/var/lib/tor; \
+  chown -R 1000:1000 /out/rootfs/var/lib/tor
+
+FROM scratch
+
+LABEL maintainer="Tor Project, Inc. <tor-dev@lists.torproject.org>"
+
+COPY --from=build /out/rootfs/ /
+
+# Rootless defaults:
+ENV HOME=/var/lib/tor
+USER 1000:1000
+
+ENTRYPOINT ["/usr/local/bin/tor"]
