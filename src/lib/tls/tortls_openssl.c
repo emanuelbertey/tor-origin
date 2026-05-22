@@ -28,7 +28,6 @@
 #endif /* defined(_WIN32) */
 
 #include "lib/crypt_ops/crypto_cipher.h"
-#include "lib/crypt_ops/crypto_rand.h"
 #include "lib/crypt_ops/crypto_dh.h"
 #include "lib/crypt_ops/crypto_util.h"
 #include "lib/crypt_ops/compat_openssl.h"
@@ -644,7 +643,7 @@ tor_tls_debug_state_callback(const SSL *ssl, int type, int val)
  * determine whether it is functioning as a server.
  */
 tor_tls_t *
-tor_tls_new(tor_socket_t sock, int isServer)
+tor_tls_new(tor_socket_t sock, const char *servername, int isServer)
 {
   BIO *bio = NULL;
   tor_tls_t *result = tor_malloc_zero(sizeof(tor_tls_t));
@@ -660,12 +659,9 @@ tor_tls_new(tor_socket_t sock, int isServer)
   }
 
 #ifdef SSL_set_tlsext_host_name
-  /* Browsers use the TLS hostname extension, so we should too. */
-  if (!isServer) {
-    char *fake_hostname = crypto_random_hostname(4,25, "www.",".com");
-    SSL_set_tlsext_host_name(result->ssl, fake_hostname);
-    tor_free(fake_hostname);
-  }
+  /* Set TLS SNI extension if we are client and a server name is specified. */
+  if (!isServer && servername)
+    SSL_set_tlsext_host_name(result->ssl, servername);
 #endif /* defined(SSL_set_tlsext_host_name) */
 
 #ifdef SSL_CTRL_SET_MAX_PROTO_VERSION

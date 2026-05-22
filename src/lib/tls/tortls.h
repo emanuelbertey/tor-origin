@@ -87,7 +87,8 @@ int tor_tls_context_init(unsigned flags,
 void tor_tls_context_incref(tor_tls_context_t *ctx);
 void tor_tls_context_decref(tor_tls_context_t *ctx);
 tor_tls_context_t *tor_tls_context_get(int is_server);
-tor_tls_t *tor_tls_new(tor_socket_t sock, int is_server);
+tor_tls_t *tor_tls_new(tor_socket_t sock, const char *servername,
+                       int is_server);
 void tor_tls_set_logged_address(tor_tls_t *tls, const char *address);
 int tor_tls_is_server(tor_tls_t *tls);
 void tor_tls_release_socket(tor_tls_t *tls);

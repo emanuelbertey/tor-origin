@@ -217,7 +217,7 @@ test_tortls_tor_tls_get_error(void *data)
   tor_tls_t *tls = NULL;
   tt_int_op(tor_tls_context_init(TOR_TLS_CTX_IS_PUBLIC_SERVER,
                                  key1, key2, 86400), OP_EQ, 0);
-  tls = tor_tls_new(-1, 0);
+  tls = tor_tls_new(-1, NULL, 0);
   setup_capture_of_logs(LOG_WARN);
   tor_tls_get_error(tls, 0, 0,
                     (const char *)"in unit test", LOG_WARN, LD_GENERAL);
@@ -393,7 +393,7 @@ test_tortls_address(void *arg)
                                pk1, pk2, 86400);
   tt_int_op(r, OP_EQ, 0);
 
-  tls = tor_tls_new(-1, 0);
+  tls = tor_tls_new(-1, NULL, 0);
   tls->state = TOR_TLS_ST_OPEN;
   tor_tls_set_logged_address(tls, "zombo.com");
 
@@ -422,8 +422,8 @@ test_tortls_is_server(void *arg)
   int r = tor_tls_context_init(TOR_TLS_CTX_IS_PUBLIC_SERVER,
                                pk1, pk2, 86400);
   tt_int_op(r, OP_EQ, 0);
-  tls1 = tor_tls_new(-1, 0);
-  tls2 = tor_tls_new(-1, 1);
+  tls1 = tor_tls_new(-1, NULL, 0);
+  tls2 = tor_tls_new(-1, NULL, 1);
 
   tt_assert(! tor_tls_is_server(tls1));
   tt_assert(tor_tls_is_server(tls2));

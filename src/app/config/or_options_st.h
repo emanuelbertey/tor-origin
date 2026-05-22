@@ -1112,6 +1112,8 @@ struct or_options_t {
    * report bandwidth observations from this period? */
   int TestingMinTimeToReportBandwidth;
 
+  struct smartlist_t *TLSSNIImitationList;
+
   /**
    * Configuration objects for individual modules.
    *

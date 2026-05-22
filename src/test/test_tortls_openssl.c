@@ -98,13 +98,13 @@ test_tortls_tor_tls_new(void *data)
   tor_tls_t *tls = NULL;
   tt_int_op(tor_tls_context_init(TOR_TLS_CTX_IS_PUBLIC_SERVER,
                                  key1, key2, 86400), OP_EQ, 0);
-  tls = tor_tls_new(-1, 0);
+  tls = tor_tls_new(-1, NULL, 0);
   tt_want(tls);
   tor_tls_free(tls); tls = NULL;
 
   SSL_CTX_free(client_tls_context->ctx);
   client_tls_context->ctx = NULL;
-  tls = tor_tls_new(-1, 0);
+  tls = tor_tls_new(-1, NULL, 0);
   tt_ptr_op(tls, OP_EQ, NULL);
 
 #ifndef OPENSSL_OPAQUE
@@ -112,7 +112,7 @@ test_tortls_tor_tls_new(void *data)
   SSL_CTX *ctx = SSL_CTX_new(method);
   method->num_ciphers = fake_num_ciphers;
   client_tls_context->ctx = ctx;
-  tls = tor_tls_new(-1, 0);
+  tls = tor_tls_new(-1, NULL, 0);
   tt_ptr_op(tls, OP_EQ, NULL);
 #endif /* !defined(OPENSSL_OPAQUE) */
 

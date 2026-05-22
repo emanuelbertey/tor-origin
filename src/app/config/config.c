@@ -682,6 +682,7 @@ static const config_var_t option_vars_[] = {
   OBSOLETE("Tor2webMode"),
   OBSOLETE("Tor2webRendezvousPoints"),
   OBSOLETE("TLSECGroup"),
+  V(TLSSNIImitationList,         CSV,      NULL),
   V(TrackHostExits,              CSV,      NULL),
   V(TrackHostExitsExpire,        INTERVAL, "30 minutes"),
   OBSOLETE("TransListenAddress"),

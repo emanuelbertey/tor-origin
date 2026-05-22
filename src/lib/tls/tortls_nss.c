@@ -383,7 +383,7 @@ tor_tls_get_last_error_msg(const tor_tls_t *tls)
 }
 
 tor_tls_t *
-tor_tls_new(tor_socket_t sock, int is_server)
+tor_tls_new(tor_socket_t sock, const char *servername, int is_server)
 {
   (void)sock;
   tor_tls_context_t *ctx = tor_tls_context_get(is_server);
@@ -427,12 +427,10 @@ tor_tls_new(tor_socket_t sock, int is_server)
   tls->state = TOR_TLS_ST_HANDSHAKE;
   tls->isServer = !!is_server;
 
-  if (!is_server) {
-    /* Set a random SNI */
-    char *fake_hostname = crypto_random_hostname(4,25, "www.",".com");
-    SSL_SetURL(tls->ssl, fake_hostname);
-    tor_free(fake_hostname);
-  }
+  /* Set TLS SNI extension if we are client and a server name is specified. */
+  if (!is_server && servername)
+    SSL_SetURL(tls->ssl, servername);
+
   SECStatus s = SSL_ResetHandshake(ssl, is_server ? PR_TRUE : PR_FALSE);
   if (s != SECSuccess) {
     tls_log_errors(tls, LOG_WARN, LD_CRYPTO, "resetting handshake state");

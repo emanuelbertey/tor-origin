@@ -78,6 +78,7 @@
 #include "feature/nodelist/routerinfo_st.h"
 #include "core/or/var_cell_st.h"
 #include "lib/crypt_ops/crypto_format.h"
+#include "lib/crypt_ops/crypto_rand.h"
 
 #include "lib/tls/tortls.h"
 
@@ -1641,6 +1642,11 @@ connection_tls_start_handshake,(or_connection_t *conn, int receiving))
 {
   channel_listener_t *chan_listener;
   channel_t *chan;
+  const smartlist_t *tls_sni_imitation_list =
+    get_options()->TLSSNIImitationList;
+  const int tls_sni_imitation_list_length =
+    tls_sni_imitation_list ? smartlist_len(tls_sni_imitation_list) : 0;
+  const char *tls_sni = NULL;
 
   /* Incoming connections will need a new channel passed to the
    * channel_tls_listener */
@@ -1658,7 +1664,26 @@ connection_tls_start_handshake,(or_connection_t *conn, int receiving))
 
   connection_or_change_state(conn, OR_CONN_STATE_TLS_HANDSHAKING);
   tor_assert(!conn->tls);
-  conn->tls = tor_tls_new(conn->base_.s, receiving);
+
+  srand((uint)time(NULL));
+
+  if (tls_sni_imitation_list_length > 0) {
+    /* Randomly select a server name from SNI imitation list for use
+     * in TLS SNI extension */
+    const int tls_sni_index = rand() % (tls_sni_imitation_list_length);
+    tls_sni = smartlist_get(tls_sni_imitation_list, tls_sni_index);
+  } else {
+    static const char tlds[][4] = {".com", ".net", ".org", ".edu"};
+    /* Randomly select a top-level domain suffix for use
+     * in TLS SNI extension */
+    const int tld_index = rand() % (sizeof tlds / sizeof tlds[0]);
+    tls_sni = crypto_random_hostname(8, 20, "www.", tlds[tld_index]);
+  }
+
+  if (tls_sni)
+    log_notice(LD_HANDSHAKE, "Using TLS SNI: %s", tls_sni);
+
+  conn->tls = tor_tls_new(conn->base_.s, tls_sni, receiving);
   if (!conn->tls) {
     log_warn(LD_BUG,"tor_tls_new failed. Closing.");
     return -1;
